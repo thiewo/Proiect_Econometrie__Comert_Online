@@ -1,84 +1,108 @@
-# ==============================================================================
-# Panel UE27: Comerțul online și determinanții săi (cod corectat)
-# ==============================================================================
-
 library(eurostat)
-library(dplyr)
-library(tidyr)
+library(tidyverse)
 
-# ---------- 1. Setări generale ----------
-ani <- 2021:2025
+# Definirea intervalului de ani
+ani_selectati <- 2020:2025
+
 ue27 <- c("AT","BE","BG","CY","CZ","DE","DK","EE","EL","ES","FI","FR","HR",
           "HU","IE","IT","LT","LU","LV","MT","NL","PL","PT","RO","SE","SI","SK")
-
 tari_est <- c("BG", "CZ", "EE", "HR", "HU", "LT", "LV", "PL", "RO", "SI", "SK")
 
-# Funcție sigură: descarcă setul complet și filtrează local în R (evită eroarea HTTP 400)
-descarca_sigur <- function(id) {
+# Dicționar cu denumirea țărilor în română
+nume_tari_ro <- c(
+  AT = "Austria", BE = "Belgia", BG = "Bulgaria", CY = "Cipru",
+  CZ = "Cehia", DE = "Germania", DK = "Danemarca", EE = "Estonia",
+  EL = "Grecia", ES = "Spania", FI = "Finlanda", FR = "Franța",
+  HR = "Croația", HU = "Ungaria", IE = "Irlanda", IT = "Italia",
+  LT = "Lituania", LU = "Luxemburg", LV = "Letonia", MT = "Malta",
+  NL = "Țările de Jos", PL = "Polonia", PT = "Portugalia", RO = "România",
+  SE = "Suedia", SI = "Slovenia", SK = "Slovacia"
+)
+
+# Descărcarea dicționarului oficial Eurostat pentru denumirea regiunilor NUTS 2
+dic_regiuni <- get_eurostat_dic("geo") %>%
+  rename(geo = code_name, nume_regiune = full_name)
+
+# Funcție pentru descărcare și filtrare (2020-2025)
+descarca_nuts2 <- function(id) {
   d <- get_eurostat(id, time_format = "num", cache = FALSE)
   if ("TIME_PERIOD" %in% names(d)) d <- rename(d, time = TIME_PERIOD)
+  
   d %>%
-    filter(geo %in% ue27, time %in% ani) %>%
-    mutate(an = as.integer(time))
+    mutate(
+      an = as.integer(time),
+      tara = substr(geo, 1, 2)
+    ) %>%
+    filter(
+      tara %in% ue27,
+      nchar(geo) == 4,       # Păstrează strict nivelul regional NUTS 2
+      !grepl("ZZ$", geo),    # Exclude regiunile Extra-Regio
+      an %in% ani_selectati
+    )
 }
 
-# ---------- 2. Descărcarea variabilelor ----------
-
-# Y: Cumpărături online (% indivizi care au comandat în ultimele 12 luni)
-dep <- descarca_sigur("isoc_ec_ib20") %>%
-  filter(ind_type == "IND_TOTAL", indic_is == "I_BLT12", unit == "PC_IND") %>%
+# 1. Cumpărături online (% indivizi)
+dep <- descarca_nuts2("isoc_r_blt12_i") %>%
+  filter(indic_is == "I_BLT12", unit == "PC_IND") %>%
   distinct(geo, an, .keep_all = TRUE) %>%
-  select(geo, an, cumpara_online = values)
+  select(geo, tara, an, cumpara_online = values)
 
-# X1: PIB pe locuitor (EUR/locuitor)
-pib <- descarca_sigur("nama_10_pc") %>%
-  filter(unit == "CP_EUR_HAB", na_item == "B1GQ") %>%
+# 2. PIB regional pe locuitor (EUR/locuitor)
+pib <- descarca_nuts2("nama_10r_2gdp") %>%
+  filter(unit == "EUR_HAB") %>%
   distinct(geo, an, .keep_all = TRUE) %>%
   select(geo, an, pib_loc = values)
 
-# X2: Populația (25-64 ani) cu studii superioare (%)
-educ <- descarca_sigur("edat_lfse_03") %>%
+# 3. Populația (25-64 ani) cu studii superioare (%)
+educ <- descarca_nuts2("edat_lfse_04") %>%
   filter(unit == "PC", sex == "T", age == "Y25-64", isced11 == "ED5-8") %>%
   distinct(geo, an, .keep_all = TRUE) %>%
   select(geo, an, studii_sup = values)
 
-# X3: Vârsta mediană a populației
-varsta <- descarca_sigur("demo_pjanind") %>%
-  filter(indic_de == "MEDAGEPOP") %>%
+# 4. Categorii de vârstă la nivel regional (% din populația totală)
+varsta_grupe <- descarca_nuts2("demo_r_pjanind2") %>%
+  filter(indic_de %in% c("PC_Y15_24", "PC_Y25_49", "PC_Y50_64", "PC_Y65_MAX")) %>%
+  distinct(geo, an, indic_de, .keep_all = TRUE) %>%
+  select(geo, an, indic_de, values) %>%
+  pivot_wider(names_from = indic_de, values_from = values) %>%
+  rename(
+    pondere_15_24 = PC_Y15_24,
+    pondere_25_49 = PC_Y25_49,
+    pondere_50_64 = PC_Y50_64,
+    pondere_65_plus = PC_Y65_MAX
+  )
+
+# 5. Gospodării cu acces la internet acasă (%)
+internet <- descarca_nuts2("isoc_r_iacc_h") %>%
+  filter(unit == "PC_HH") %>%
   distinct(geo, an, .keep_all = TRUE) %>%
-  select(geo, an, varsta_mediana = values)
+  select(geo, an, acces_internet = values)
 
-# X4: Gospodării cu acces la internet broadband (% gospodării)
-# Folosim isoc_r_broad_h (care conține și datele la nivel de țară NUTS 0)
-broadband <- tryCatch({
-  descarca_sigur("isoc_r_broad_h") %>%
-    filter(unit == "PC_HH") %>%
-    distinct(geo, an, .keep_all = TRUE) %>%
-    select(geo, an, broadband = values)
-}, error = function(e) {
-  # Fallback la accesul general la internet la domiciliu (isoc_ci_in_h)
-  descarca_sigur("isoc_ci_in_h") %>%
-    filter(hhtyp == "TOTAL", unit == "PC_HH") %>%
-    distinct(geo, an, .keep_all = TRUE) %>%
-    select(geo, an, broadband = values)
-})
-
-# ---------- 3. Unirea datelor și crearea variabilelor derivate ----------
-panel_final <- dep %>%
-  left_join(pib, by = c("geo", "an")) %>%
-  left_join(educ, by = c("geo", "an")) %>%
-  left_join(varsta, by = c("geo", "an")) %>%
-  left_join(broadband, by = c("geo", "an")) %>%
+# Unirea datelor + atașarea numelor de țară și regiune
+df_tabel <- dep %>%
+  inner_join(pib, by = c("geo", "an")) %>%
+  inner_join(educ, by = c("geo", "an")) %>%
+  inner_join(varsta_grupe, by = c("geo", "an")) %>%
+  inner_join(internet, by = c("geo", "an")) %>%
+  left_join(dic_regiuni, by = "geo") %>%
   mutate(
+    nume_tara = nume_tari_ro[tara],
     log_pib_loc = log(pib_loc),
-    dummy_est = ifelse(geo %in% tari_est, 1, 0)
+    dummy_est = ifelse(tara %in% tari_est, 1, 0)
   ) %>%
-  select(geo, an, cumpara_online, pib_loc, log_pib_loc, studii_sup, varsta_mediana, broadband, dummy_est) %>%
+  select(
+    geo, nume_regiune, tara, nume_tara, an,
+    cumpara_online, pib_loc, log_pib_loc, studii_sup,
+    pondere_15_24, pondere_25_49, pondere_50_64, pondere_65_plus,
+    acces_internet, dummy_est
+  ) %>%
+  drop_na(cumpara_online:dummy_est) %>%
   arrange(geo, an)
 
-# ---------- 4. Diagnostic și Export ----------
-cat("\n--- Rezumat valori lipsă (NA) per coloană ---\n")
-print(colSums(is.na(panel_final)))
+# Vizualizare și export
+View(df_tabel)
+write.csv(df_tabel, "date_proiect_nuts2_2020_2025.csv", row.names = FALSE)
+write.csv2(df_tabel, "date_proiect_nuts2_2020_2025_excel.csv", row.names = FALSE)
 
-write.csv(panel_final, "panel_comert_online_ue27.csv", row.names = FALSE, fileEncoding = "UTF-8")
-cat("\nFișier salvat cu succes: panel_comert_online_ue27.csv\n")
+print(table(df_tabel$an))
+cat("Număr total de observații:", nrow(df_tabel), "\n")
