@@ -99,10 +99,66 @@ df_tabel <- dep %>%
   drop_na(cumpara_online:dummy_est) %>%
   arrange(geo, an)
 
-# Vizualizare și export
-View(df_tabel)
-write.csv(df_tabel, "date_proiect_nuts2_2020_2025.csv", row.names = FALSE)
-write.csv2(df_tabel, "date_proiect_nuts2_2020_2025_excel.csv", row.names = FALSE)
+# 6. Salvarea automată a rezultatelor
 
+# Instalarea pachetului necesar pentru formatul XLS (o singură dată)
+if (!requireNamespace("WriteXLS", quietly = TRUE)) {
+  install.packages("WriteXLS")
+}
+
+# Salvare CSV (compatibil cu Excel, separator ;)
+write.csv2(
+  df_tabel,
+  file = "comert_online.csv",
+  row.names = FALSE,
+  fileEncoding = "UTF-8"
+)
+
+# Salvare Excel în format XLS
+WriteXLS::WriteXLS(
+  "df_tabel",
+  ExcelFileName = "comert_online.xls",
+  row.names = FALSE
+)
+
+# Afișarea numărului de observații
 print(table(df_tabel$an))
 cat("Număr total de observații:", nrow(df_tabel), "\n")
+
+# Confirmarea salvării fișierelor
+cat("\nFișierele au fost salvate în directorul:\n")
+cat(getwd(), "\n")
+cat("\n- comert_online.csv\n")
+cat("- comert_online.xls\n")
+
+# 1. Încărcarea datelor
+df <- read.csv("df_tabel.csv")
+
+# 2. Filtrarea eșantionului transversal pentru anul 2024
+df_2024 <- subset(df, an == 2024)
+
+# Verificare dimensiune eșantion (190 regiuni, 25 țări, fără NA)
+cat("Observații 2024:", nrow(df_2024), "\n")
+cat("Număr de țări:", length(unique(df_2024$tara)), "\n")
+cat("Valori lipsă (NA):", sum(is.na(df_2024)), "\n\n")
+
+# 3. Statistici descriptive (medie, min, max) pentru variabilele cheie
+vars <- c("cumpara_online", "pib_loc", "studii_sup", "acces_internet")
+
+rezumat <- data.frame(
+  Variabila = vars,
+  Medie     = sapply(df_2024[vars], function(x) round(mean(x), 2)),
+  Min       = sapply(df_2024[vars], function(x) round(min(x), 2)),
+  Max       = sapply(df_2024[vars], function(x) round(max(x), 2)),
+  row.names = NULL
+)
+
+print(rezumat)
+
+# 4. Structura geografică: Vest (0)/ Est (1)
+cat("\nDistribuție dummy_est (0 = Vest/Rest UE, 1 = Est):\n")
+print(table(df_2024$dummy_est))
+
+# 5. Media cumpărăturilor online.
+cat("\nMedia cumpara_online pe regiuni (0 vs. 1):\n")
+print(round(tapply(df_2024$cumpara_online, df_2024$dummy_est, mean), 2))
