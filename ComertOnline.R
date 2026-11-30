@@ -310,4 +310,38 @@ fviz_cluster(
   ggtheme = theme_minimal(),
   main = "Gruparea regiunilor NUTS 2 (K-Means, k = 3, anul 2024)"
 )
-                     
+  #CERINȚA 3: MODELARE ECONOMETRICĂ CLASICĂ
+
+# PUNCTUL 3.a: CONSTRUIREA MODELELOR DE REGRESIE MULTIPLĂ (pe train_data)
+# ==============================================================================
+
+# Instalare pachet stargazer pentru tabelul comparativ
+#if (!requireNamespace("stargazer", quietly = TRUE)) install.packages("stargazer")
+library(stargazer)
+
+# Model 1: Modelul de bază (lin-log cu determinanții principali)
+m1 <- lm(cumpara_online ~ log_pib_loc + studii_sup + acces_internet + dummy_est, 
+         data = train_data)
+
+# Model 2: Modelul extins (adăugăm structura demografică: 25-49 ani și 65+ ani)
+m2 <- lm(cumpara_online ~ log_pib_loc + studii_sup + acces_internet + dummy_est + 
+           pondere_25_49 + pondere_65_plus, 
+         data = train_data)
+
+# Model 3: Model cu termen de interacțiune (PIB x Regiune Est/Vest)
+m3 <- lm(cumpara_online ~ log_pib_loc * dummy_est + studii_sup + acces_internet + 
+           pondere_25_49 + pondere_65_plus, 
+         data = train_data)
+
+# Model 4: Model rafinat (selecție backward după AIC pornind de la m2)
+m4 <- step(m2, direction = "backward", trace = 0)
+
+# Afișarea tabelului comparativ în consolă
+stargazer(m1, m2, m3, m4, 
+          type = "text",
+          title = "Modele de regresie multiplă - Determinanții comerțului online (Train, 2024)",
+          dep.var.labels = "Cumpără online (%)",
+          column.labels = c("M1 (Bază)", "M2 (Demografic)", "M3 (Interacțiune)", "M4 (Rafinat)"))
+
+# Afișarea rezumatului detaliat pentru modelul rafinat (m4)
+summary(m4)                   
