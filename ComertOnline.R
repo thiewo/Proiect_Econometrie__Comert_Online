@@ -162,3 +162,152 @@ print(table(df_2024$dummy_est))
 # 5. Media cumpărăturilor online.
 cat("\nMedia cumpara_online pe regiuni (0 vs. 1):\n")
 print(round(tapply(df_2024$cumpara_online, df_2024$dummy_est, mean), 2))
+
+
+# CERINȚA 2: ANALIZA EXPLORATORIE A DATELOR (EDA) - ANUL 2024 (CROSS-SECTION)
+
+# 2.b. STATISTICI DESCRIPTIVE COMPLETE
+
+vars_numerice <- c(
+  "cumpara_online", "pib_loc", "log_pib_loc", "studii_sup",
+  "acces_internet", "pondere_15_24", "pondere_25_49",
+  "pondere_50_64", "pondere_65_plus"
+)
+
+stat_desc <- describe(df_2024[, vars_numerice]) %>%
+  select(n, mean, sd, median, min, max, skew, kurtosis) %>%
+  round(2)
+
+print(stat_desc)
+
+# Comparație Est (1) vs. Vest (0)
+df_2024 %>%
+  group_by(dummy_est) %>%
+  summarise(
+    nr_regiuni = n(),
+    medie_online = round(mean(cumpara_online), 2),
+    mediana_online = round(median(cumpara_online), 2),
+    medie_pib = round(mean(pib_loc), 0),
+    medie_studii = round(mean(studii_sup), 2),
+    medie_internet = round(mean(acces_internet), 2)
+  ) %>%
+  print()
+
+# 2.b. ANALIZE GRAFICE (DISTRIBUȚII ȘI CORELAȚII)
+
+# Grafic 1: Justificarea logaritmării PIB-ului (asimetrie dreapta vs. normalizare)
+g_pib <- ggplot(df_2024, aes(x = pib_loc)) +
+  geom_histogram(aes(y = after_stat(density)), bins = 25, fill = "#2c7fb8", alpha = 0.7) +
+  geom_density(color = "#d95f02", linewidth = 1) +
+  labs(title = "Distribuția PIB/locuitor (EUR)", x = "PIB/locuitor", y = "Densitate") +
+  theme_minimal()
+
+g_log_pib <- ggplot(df_2024, aes(x = log_pib_loc)) +
+  geom_histogram(aes(y = after_stat(density)), bins = 25, fill = "#41ab5d", alpha = 0.7) +
+  geom_density(color = "#d95f02", linewidth = 1) +
+  labs(title = "Distribuția ln(PIB/locuitor)", x = "ln(PIB/locuitor)", y = "Densitate") +
+  theme_minimal()
+
+g_pib + g_log_pib  # Afișează cele două grafice side-by-side
+
+# Grafic 2: Boxplot decalaj Est vs. Vest la cumpărături online
+ggplot(df_2024, aes(x = factor(dummy_est, labels = c("Vest / Rest UE", "Europa de Est")),
+                    y = cumpara_online, fill = factor(dummy_est))) +
+  geom_boxplot(alpha = 0.75, show.legend = FALSE) +
+  geom_jitter(width = 0.15, alpha = 0.4, show.legend = FALSE) +
+  scale_fill_manual(values = c("#2b8cbe", "#e34a33")) +
+  labs(
+    title = "Decalajul Est–Vest în adopția comerțului electronic (2024)",
+    x = "Regiune geografică",
+    y = "Indivizi care cumpără online (%)"
+  ) +
+  theme_minimal()
+
+# Grafic 3: Matricea de corelații (Heatmap)
+mat_cor <- cor(df_2024[, vars_numerice], use = "complete.obs")
+corrplot(
+  mat_cor,
+  method = "color",
+  type = "upper",
+  addCoef.col = "black",
+  number.cex = 0.75,
+  tl.col = "black",
+  tl.srt = 45,
+  col = colorRampPalette(c("#d73027", "#f7f7f7", "#1a9850"))(200),
+  title = "Matricea de corelații (Regiuni NUTS 2, 2024)",
+  mar = c(0, 0, 2, 0)
+)
+
+# Grafic 4: Scatter plots (Y vs. principalii predictori, colorat după Est/Vest)
+g1 <- ggplot(df_2024, aes(x = log_pib_loc, y = cumpara_online, color = factor(dummy_est))) +
+  geom_point(alpha = 0.7) +
+  geom_smooth(method = "lm", se = FALSE, color = "black", linetype = "dashed") +
+  scale_color_manual(values = c("#2b8cbe", "#e34a33"), labels = c("Vest", "Est"), name = "Regiune") +
+  labs(title = "Online vs. ln(PIB/loc)", x = "ln(PIB/loc)", y = "Cumpără online (%)") +
+  theme_minimal()
+
+g2 <- ggplot(df_2024, aes(x = studii_sup, y = cumpara_online, color = factor(dummy_est))) +
+  geom_point(alpha = 0.7) +
+  geom_smooth(method = "lm", se = FALSE, color = "black", linetype = "dashed") +
+  scale_color_manual(values = c("#2b8cbe", "#e34a33"), labels = c("Vest", "Est"), name = "Regiune") +
+  labs(title = "Online vs. Studii superioare", x = "Studii superioare (%)", y = "") +
+  theme_minimal()
+
+g3 <- ggplot(df_2024, aes(x = acces_internet, y = cumpara_online, color = factor(dummy_est))) +
+  geom_point(alpha = 0.7) +
+  geom_smooth(method = "lm", se = FALSE, color = "black", linetype = "dashed") +
+  scale_color_manual(values = c("#2b8cbe", "#e34a33"), labels = c("Vest", "Est"), name = "Regiune") +
+  labs(title = "Online vs. Acces internet", x = "Acces internet (%)", y = "") +
+  theme_minimal()
+
+(g1 | g2 | g3) + plot_layout(guides = "collect")
+
+# 2.d. ÎMPĂRȚIREA STRATIFICATĂ ÎN TRAIN (80%) ȘI TEST (20%)
+
+set.seed(123)  # Obligatoriu pentru reproductibilitate
+
+# Stratificare după dummy_est ca proporția Est/Vest să fie identică în Train și Test
+idx_train <- createDataPartition(df_2024$dummy_est, p = 0.80, list = FALSE)
+
+train_data <- df_2024[idx_train, ]
+test_data  <- df_2024[-idx_train, ]
+
+cat("\nDimensiune Train:", nrow(train_data), "| Dimensiune Test:", nrow(test_data), "\n")
+cat("Proporție Est în Train:", round(mean(train_data$dummy_est) * 100, 1), "%\n")
+cat("Proporție Est în Test: ", round(mean(test_data$dummy_est) * 100, 1), "%\n")
+
+# 2.e. CLUSTERING K-MEANS 
+# Standardizare variabile cheie (medie 0, abatere standard 1)
+vars_cluster <- df_2024 %>%
+  select(cumpara_online, log_pib_loc, studii_sup, acces_internet, pondere_65_plus) %>%
+  scale()
+
+set.seed(123)
+km_res <- kmeans(vars_cluster, centers = 3, nstart = 25)
+
+# Adăugăm clusterul în tabel și calculăm mediile pe fiecare cluster
+df_2024$cluster <- factor(km_res$cluster)
+
+df_2024 %>%
+  group_by(cluster) %>%
+  summarise(
+    nr_regiuni = n(),
+    online_med = round(mean(cumpara_online), 1),
+    pib_med = round(mean(pib_loc), 0),
+    studii_med = round(mean(studii_sup), 1),
+    internet_med = round(mean(acces_internet), 1),
+    pondere_est = round(mean(dummy_est) * 100, 1)
+  ) %>%
+  print()
+
+# Vizualizare clustere (proiecție PCA pe primele 2 componente)
+fviz_cluster(
+  km_res,
+  data = vars_cluster,
+  geom = "point",
+  ellipse.type = "convex",
+  palette = "jco",
+  ggtheme = theme_minimal(),
+  main = "Gruparea regiunilor NUTS 2 (K-Means, k = 3, anul 2024)"
+)
+                     
