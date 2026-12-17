@@ -333,8 +333,9 @@ m3 <- lm(cumpara_online ~ log_pib_loc * dummy_est + studii_sup + acces_internet 
            pondere_25_49 + pondere_65_plus, 
          data = train_data)
 
-# Model 4: Model rafinat (selecție backward după AIC pornind de la m2)
-m4 <- step(m2, direction = "backward", trace = 0)
+# Model 4: Model rafinat (eliminăm variabila nesemnificativă pondere_65_plus, p = 0.159)
+m4 <- lm(cumpara_online ~ log_pib_loc + studii_sup + acces_internet + 
+           dummy_est + pondere_25_49, data = train_data)
 
 # Afișarea tabelului comparativ în consolă
 stargazer(m1, m2, m3, m4, 
@@ -344,4 +345,4 @@ stargazer(m1, m2, m3, m4,
           column.labels = c("M1 (Bază)", "M2 (Demografic)", "M3 (Interacțiune)", "M4 (Rafinat)"))
 
 # Afișarea rezumatului detaliat pentru modelul rafinat (m4)
-summary(m4)                   
+summary(m4)                 
