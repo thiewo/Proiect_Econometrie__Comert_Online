@@ -135,7 +135,7 @@ cat("- comert_online.xls\n")
 df <- read.csv("df_tabel.csv")
 
 # 2. Filtrarea eșantionului transversal pentru anul 2024
-df_2024 <- subset(df, an == 2024)
+df_2024 <- subset(df_tabel, an == 2024)
 
 # Verificare dimensiune eșantion (190 regiuni, 25 țări, fără NA)
 cat("Observații 2024:", nrow(df_2024), "\n")
