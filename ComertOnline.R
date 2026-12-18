@@ -346,3 +346,225 @@ stargazer(m1, m2, m3, m4,
 
 # Afișarea rezumatului detaliat pentru modelul rafinat (m4)
 summary(m4)                 
+
+
+# ==============================================================================
+# PUNCTUL 3.b: VALIDITATEA MODELULUI, IPOTEZELE CLASICE, CORECȚII ȘI MODEL OPTIM
+# ==============================================================================
+
+library(car)       # pentru vif() și linearHypothesis() (Curs 6 & 7)
+library(lmtest)    # pentru bptest(), resettest(), coeftest() (Curs 5 & 7)
+library(sandwich)  # pentru vcovHC() - erori standard robuste (Curs 5)
+library(tseries)   # pentru jarque.bera.test() (Curs 5)
+
+
+# 1. Test F pentru restricția pondere_65_plus = 0 (comparare M2 vs M4 )
+anova(m4, m2)
+
+# 2. Verificarea multicoliniarității (Ipoteza I7)
+vif_m2 <- vif(m2)
+vif_m4 <- vif(m4)
+cat("\n--- VIF Model 2 ---\n"); print(round(vif_m2, 2))
+cat("\n--- VIF Model 4 ---\n"); print(round(vif_m4, 2))
+
+# 3. Verificarea normalității erorilor (Ipoteza I6)
+cat("\n--- Teste de normalitate (M4) ---\n")
+print(shapiro.test(residuals(m4)))
+print(jarque.bera.test(residuals(m4)))
+
+# Histograma și Q-Q plot pentru reziduurile lui M4
+par(mfrow = c(1, 2))
+hist(residuals(m4), breaks = 15, col = "#2c7fb8", main = "Histograma reziduurilor (M4)", xlab = "Reziduuri")
+qqnorm(residuals(m4), main = "Normal Q-Q Plot (M4)"); qqline(residuals(m4), col = "red", lwd = 2)
+par(mfrow = c(1, 1))
+
+# 4. Verificarea homoscedasticității (Ipoteza I3 - Curs 5)
+cat("\n--- Test Breusch-Pagan (M4) ---\n")
+print(bptest(m4))
+
+# Testul White (forma alternativă cu y_hat și y_hat^2, Curs 5 slide 15)
+cat("\n--- Test White alternativ (M4) ---\n")
+print(bptest(m4, ~ fitted(m4) + I(fitted(m4)^2)))
+
+# Grafic reziduuri vs valori ajustate (metoda grafică - Curs 5)
+plot(fitted(m4), residuals(m4),
+     main = "Reziduuri vs. Valori ajustate (M4)",
+     xlab = "Valori ajustate (y_hat)", ylab = "Reziduuri", pch = 19, col = "#2b8cbe")
+abline(h = 0, col = "red", lty = 2, lwd = 2)
+
+# 5. Verificarea specificării formei funcționale - Testul Ramsey RESET (Ipoteza I1 - Curs 7)
+cat("\n--- Test Ramsey RESET (M4) ---\n")
+print(resettest(m4))
+
+# 6. Corecția pentru heteroscedasticitate: Erori standard robuste HC1 (Curs 5, slide 29)
+cat("\n--- Coeficienți M4 cu erori standard robuste (White/HC1) ---\n")
+m4_robust <- coeftest(m4, vcov = vcovHC(m4, type = "HC1"))
+print(m4_robust)
+
+# 7. Compararea criteriilor econometrice pentru alegerea modelului optim (AIC, BIC, R2 adj)
+criterii <- data.frame(
+  Model = c("M1 (Bază)", "M2 (Demografic)", "M3 (Interacțiune)", "M4 (Rafinat)"),
+  R2 = round(c(summary(m1)$r.squared, summary(m2)$r.squared, summary(m3)$r.squared, summary(m4)$r.squared), 4),
+  R2_adj = round(c(summary(m1)$adj.r.squared, summary(m2)$adj.r.squared, summary(m3)$adj.r.squared, summary(m4)$adj.r.squared), 4),
+  AIC = round(c(AIC(m1), AIC(m2), AIC(m3), AIC(m4)), 2),
+  BIC = round(c(BIC(m1), BIC(m2), BIC(m3), BIC(m4)), 2)
+)
+cat("\n--- Comparație criterii econometrice ---\n")
+print(criterii)
+
+
+# ==============================================================================
+# PUNCTUL 3.c: EVALUAREA CAPACITĂȚII PREDICTIVE ÎN AFARA EȘANTIONULUI (TEST DATA)
+# ==============================================================================
+
+eval_predictie <- function(model, test_df, nume_model) {
+  y_real <- test_df$cumpara_online
+  y_estimat <- predict(model, newdata = test_df)
+  
+  n_test <- length(y_real)
+  k <- length(coef(model)) - 1  # numărul de regresori
+  
+  rmse <- sqrt(mean((y_real - y_estimat)^2))
+  mae  <- mean(abs(y_real - y_estimat))
+  mape <- mean(abs((y_real - y_estimat) / y_real)) * 100
+  
+  sse_test <- sum((y_real - y_estimat)^2)
+  sst_test <- sum((y_real - mean(y_real))^2)
+  r2_test  <- 1 - (sse_test / sst_test)
+  r2_adj_test <- 1 - ((1 - r2_test) * (n_test - 1) / (n_test - k - 1))
+  
+  data.frame(
+    Model = nume_model,
+    RMSE = round(rmse, 3),
+    MAE = round(mae, 3),
+    MAPE_proc = round(mape, 2),
+    R2_test = round(r2_test, 4),
+    R2_adj_test = round(r2_adj_test, 4)
+  )
+}
+
+rezultate_test <- rbind(
+  eval_predictie(m1, test_data, "M1 (Bază)"),
+  eval_predictie(m2, test_data, "M2 (Demografic)"),
+  eval_predictie(m3, test_data, "M3 (Interacțiune)"),
+  eval_predictie(m4, test_data, "M4 (Rafinat - Optim)")
+)
+
+cat("\n--- Performanța predictivă pe setul de testare (n = 38 regiuni) ---\n")
+print(rezultate_test)
+
+
+#CERINȚA 4: EXTINDEREA MODELULUI ȘI SCENARII DE PROGNOZĂ
+
+
+# PUNCTUL 4.a: EXTINDEREA MODELULUI (LOG-LOG, POLINOMIAL, DUMMY & INTERACȚIUNE)
+# ==============================================================================
+
+# 1. Modelul LOG-LOG (Cursul 7: elasticități)
+# Logaritmăm și variabila dependentă (cumpara_online)
+m_loglog <- lm(log(cumpara_online) ~ log_pib_loc + studii_sup + acces_internet + 
+                 dummy_est + pondere_25_49, data = train_data)
+
+cat("\n--- 1. Rezumat Model LOG-LOG ---\n")
+print(summary(m_loglog))
+
+# 2. Modelul POLINOMIAL / PARABOLIC (Cursul 7: testare efecte neliniare / saturație)
+# Adăugăm termenul pătratic I(acces_internet^2) pe structura lui M4
+m_poli <- lm(cumpara_online ~ log_pib_loc + studii_sup + acces_internet + 
+               I(acces_internet^2) + dummy_est + pondere_25_49, data = train_data)
+
+cat("\n--- 2. Rezumat Model POLINOMIAL (cu acces_internet^2) ---\n")
+print(summary(m_poli))
+
+# 3. Modelul EXTINS cu interacțiune (acces_internet * dummy_est)
+# Testează dacă creșterea accesului la internet are un impact diferit în Est față de Vest
+m_ext <- lm(cumpara_online ~ log_pib_loc + studii_sup + acces_internet * dummy_est + 
+              pondere_25_49, data = train_data)
+
+cat("\n--- 3. Rezumat Model EXTINS (acces_internet * dummy_est) ---\n")
+print(summary(m_ext))
+
+
+
+# ==============================================================================
+# PUNCTUL 4.b: BENEFICIILE TRANSFORMĂRILOR ȘI SCENARII DE PROGNOZĂ
+# ==============================================================================
+
+# 1. Compararea capacității predictive pe setul de testare (n = 38 regiuni)
+# Pentru m_loglog aplicăm transformarea inversă exp() ca să fie pe aceeași scară (%)
+
+eval_ext <- function(model, test_df, nume_model, este_log = FALSE) {
+  y_real <- test_df$cumpara_online
+  y_estimat <- predict(model, newdata = test_df)
+  
+  if (este_log) {
+    y_estimat <- exp(y_estimat)  # revenire din ln(Y) în Y (%)
+  }
+  
+  rmse <- sqrt(mean((y_real - y_estimat)^2))
+  mae  <- mean(abs(y_real - y_estimat))
+  mape <- mean(abs((y_real - y_estimat) / y_real)) * 100
+  
+  sse <- sum((y_real - y_estimat)^2)
+  sst <- sum((y_real - mean(y_real))^2)
+  r2_test <- 1 - (sse / sst)
+  
+  data.frame(
+    Model = nume_model,
+    RMSE = round(rmse, 3),
+    MAE = round(mae, 3),
+    MAPE_proc = round(mape, 2),
+    R2_test = round(r2_test, 4)
+  )
+}
+
+comparatie_4b <- rbind(
+  eval_ext(m4, test_data, "M4 (Lin-Log Optim)", este_log = FALSE),
+  eval_ext(m_loglog, test_data, "M_loglog (Log-Log)", este_log = TRUE),
+  eval_ext(m_poli, test_data, "M_poli (Pătratic)", este_log = FALSE),
+  eval_ext(m_ext, test_data, "M_ext (Interacțiune)", este_log = FALSE)
+)
+
+cat("\n--- 1. Comparația predictivă pe setul de testare (scara originală %) ---\n")
+print(comparatie_4b)
+
+# 2. Scenarii de prognoză pe modelul optim validat (M4)
+# Definim regiunea medie (de referință) pe baza setului de antrenare
+
+log_pib_mediu   <- mean(train_data$log_pib_loc)
+studii_mediu    <- mean(train_data$studii_sup)
+internet_mediu  <- mean(train_data$acces_internet)
+pondere_25_49_m <- mean(train_data$pondere_25_49)
+
+# Construim cele 3 scenarii (pentru o regiune din Est, dummy_est = 1, sau Vest = 0)
+# Ipoteze:
+# - Scenariul 1 (De bază): valori medii din 2024
+# - Scenariul 2 (Optimist): +10% PIB/loc (+log(1.10)), +5 p.p. internet, +3 p.p. studii sup.
+# - Scenariul 3 (Pesimist): -5% PIB/loc (+log(0.95)), -3 p.p. internet, -2 p.p. studii sup.
+
+scenarii <- data.frame(
+  Scenariu = c("De bază (Mediu 2024)", "Optimist (Creștere digitală)", "Pesimist (Stagnare/Recesiune)"),
+  log_pib_loc    = c(log_pib_mediu, log_pib_mediu + log(1.10), log_pib_mediu + log(0.95)),
+  studii_sup     = c(studii_mediu, studii_mediu + 3, studii_mediu - 2),
+  acces_internet = c(internet_mediu, pmin(100, internet_mediu + 5), internet_mediu - 3),
+  dummy_est      = c(1, 1, 1),  # 1 = regiune din Est (poți schimba în 0 pentru Vest)
+  pondere_25_49  = c(pondere_25_49_m, pondere_25_49_m, pondere_25_49_m)
+)
+
+# Calculăm predicția punctuală + intervalul de încredere de 95% (media și individual)
+
+pred_conf <- predict(m4, newdata = scenarii, interval = "confidence", level = 0.95)
+pred_ind  <- predict(m4, newdata = scenarii, interval = "prediction", level = 0.95)
+
+rezultat_prognoza <- data.frame(
+  Scenariu = scenarii$Scenariu,
+  Estimat_proc = round(pred_conf[, "fit"], 2),
+  IC_medie_inf = round(pred_conf[, "lwr"], 2),
+  IC_medie_sup = round(pred_conf[, "upr"], 2),
+  IP_indiv_inf = round(pred_ind[, "lwr"], 2),
+  IP_indiv_sup = round(pred_ind[, "upr"], 2)
+)
+
+cat("\n--- 2. Scenarii de prognoză pe Modelul M4 (regiune Est, dummy_est = 1) ---\n")
+print(rezultat_prognoza)
+                     
