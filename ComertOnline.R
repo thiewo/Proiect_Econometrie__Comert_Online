@@ -166,6 +166,17 @@ print(round(tapply(df_2024$cumpara_online, df_2024$dummy_est, mean), 2))
 
 # CERINȚA 2: ANALIZA EXPLORATORIE A DATELOR (EDA) - ANUL 2024 (CROSS-SECTION)
 
+pachete <- c("psych", "corrplot", "caret", "patchwork", "factoextra")
+de_instalat <- pachete[!(pachete %in% installed.packages()[, "Package"])]
+if (length(de_instalat)) install.packages(de_instalat)
+
+library(psych)
+library(corrplot)
+library(caret)
+library(patchwork)
+library(factoextra)
+
+
 # 2.b. STATISTICI DESCRIPTIVE COMPLETE
 
 vars_numerice <- c(
@@ -174,7 +185,7 @@ vars_numerice <- c(
   "pondere_50_64", "pondere_65_plus"
 )
 
-stat_desc <- describe(df_2024[, vars_numerice]) %>%
+stat_desc <- describe(df_tabel[, vars_numerice]) %>%
   select(n, mean, sd, median, min, max, skew, kurtosis) %>%
   round(2)
 
@@ -301,7 +312,7 @@ df_2024 %>%
   print()
 
 # Vizualizare clustere (proiecție PCA pe primele 2 componente)
-fviz_cluster(
+fviz_cluster(le cheie
   km_res,
   data = vars_cluster,
   geom = "point",
@@ -310,7 +321,7 @@ fviz_cluster(
   ggtheme = theme_minimal(),
   main = "Gruparea regiunilor NUTS 2 (K-Means, k = 3, anul 2024)"
 )
-  #CERINȚA 3: MODELARE ECONOMETRICĂ CLASICĂ
+#CERINȚA 3: MODELARE ECONOMETRICĂ CLASICĂ
 
 # PUNCTUL 3.a: CONSTRUIREA MODELELOR DE REGRESIE MULTIPLĂ (pe train_data)
 # ==============================================================================
@@ -567,4 +578,3 @@ rezultat_prognoza <- data.frame(
 
 cat("\n--- 2. Scenarii de prognoză pe Modelul M4 (regiune Est, dummy_est = 1) ---\n")
 print(rezultat_prognoza)
-                     
