@@ -101,24 +101,23 @@ df_tabel <- dep %>%
 
 # 6. Salvarea automată a rezultatelor
 
-# Instalarea pachetului necesar pentru formatul XLS (o singură dată)
-if (!requireNamespace("WriteXLS", quietly = TRUE)) {
-  install.packages("WriteXLS")
+# Instalarea pachetului necesar pentru formatul XLSX (fără dependențe externe precum Perl)
+if (!requireNamespace("writexl", quietly = TRUE)) {
+  install.packages("writexl")
 }
 
-# Salvare CSV (compatibil cu Excel, separator ;)
-write.csv2(
+# Salvare CSV standard (separator virgulă, compatibil direct cu read.csv)
+write.csv(
   df_tabel,
-  file = "comert_online.csv",
+  file = "df_tabel.csv",
   row.names = FALSE,
   fileEncoding = "UTF-8"
 )
 
-# Salvare Excel în format XLS
-WriteXLS::WriteXLS(
-  "df_tabel",
-  ExcelFileName = "comert_online.xls",
-  row.names = FALSE
+# Salvare Excel în format XLSX
+writexl::write_xlsx(
+  df_tabel,
+  path = "comert_online.xlsx"
 )
 
 # Afișarea numărului de observații
@@ -128,11 +127,11 @@ cat("Număr total de observații:", nrow(df_tabel), "\n")
 # Confirmarea salvării fișierelor
 cat("\nFișierele au fost salvate în directorul:\n")
 cat(getwd(), "\n")
-cat("\n- comert_online.csv\n")
-cat("- comert_online.xls\n")
+cat("\n- df_tabel.csv\n")
+cat("- comert_online.xlsx\n")
 
 # 1. Încărcarea datelor
-df <- read.csv("df_tabel.csv")
+df_tabel <- read.csv("df_tabel.csv", fileEncoding = "UTF-8")
 
 # 2. Filtrarea eșantionului transversal pentru anul 2024
 df_2024 <- subset(df_tabel, an == 2024)
@@ -185,7 +184,7 @@ vars_numerice <- c(
   "pondere_50_64", "pondere_65_plus"
 )
 
-stat_desc <- describe(df_tabel[, vars_numerice]) %>%
+stat_desc <- describe(df_2024[, vars_numerice]) %>%
   select(n, mean, sd, median, min, max, skew, kurtosis) %>%
   round(2)
 
@@ -312,7 +311,7 @@ df_2024 %>%
   print()
 
 # Vizualizare clustere (proiecție PCA pe primele 2 componente)
-fviz_cluster(le cheie
+fviz_cluster(
   km_res,
   data = vars_cluster,
   geom = "point",
@@ -578,3 +577,268 @@ rezultat_prognoza <- data.frame(
 
 cat("\n--- 2. Scenarii de prognoză pe Modelul M4 (regiune Est, dummy_est = 1) ---\n")
 print(rezultat_prognoza)
+
+# ==============================================================================
+# CERINȚA 5: REGULARIZARE ȘI INTEGRAREA TEHNICILOR DE MACHINE LEARNING
+# ==============================================================================
+
+# Instalarea și încărcarea pachetelor necesare pentru ML
+pachete_ml <- c("glmnet", "randomForest")
+de_instalat_ml <- pachete_ml[!(pachete_ml %in% installed.packages()[, "Package"])]
+if (length(de_instalat_ml)) install.packages(de_instalat_ml)
+
+library(glmnet)
+library(randomForest)
+
+
+# ==============================================================================
+# PUNCTUL 5.a: APLICAREA TEHNICILOR DE REGULARIZARE (RIDGE, LASSO, ELASTIC NET)
+# ==============================================================================
+
+# Modelul multifactorial complet (toți determinanții economici, digitali și demografici)
+# Regularizarea tratează automat multicoliniaritatea dintre grupele de vârstă și indicatorii socio-economici
+formula_ml <- cumpara_online ~ log_pib_loc + studii_sup + acces_internet + dummy_est +
+  pondere_15_24 + pondere_25_49 + pondere_50_64 + pondere_65_plus
+
+# Construirea matricelor de predictori (fără coloana de intercept, adăugată intern de glmnet)
+# Notă: glmnet standardizează automat variabilele (standardize = TRUE) și returnează coeficienții pe scara originală
+X_train <- model.matrix(formula_ml, data = train_data)[, -1]
+y_train <- train_data$cumpara_online
+
+X_test  <- model.matrix(formula_ml, data = test_data)[, -1]
+y_test  <- test_data$cumpara_online
+
+# Model OLS multifactorial complet (reper direct pentru comparația coeficienților cu ML)
+m_full <- lm(formula_ml, data = train_data)
+
+# Definirea acelorași 10 fold-uri CV pentru o comparație echitabilă între Ridge, Lasso și Elastic Net
+set.seed(123)
+fold_ids <- sample(rep(1:10, length.out = nrow(X_train)))
+
+# 1. Regresia RIDGE (alpha = 0, penalizare L2 - micșorează coeficienții fără a-i anula)
+cv_ridge <- cv.glmnet(X_train, y_train, alpha = 0, foldid = fold_ids)
+
+# 2. Regresia LASSO (alpha = 1, penalizare L1 - selecție automată de variabile)
+cv_lasso <- cv.glmnet(X_train, y_train, alpha = 1, foldid = fold_ids)
+
+# 3. Regresia ELASTIC NET (combinare L1 + L2; căutăm alpha optim între 0.1 și 0.9)
+alphas <- seq(0.1, 0.9, by = 0.1)
+lista_enet <- lapply(alphas, function(a) {
+  cv.glmnet(X_train, y_train, alpha = a, foldid = fold_ids)
+})
+cvm_min <- sapply(lista_enet, function(m) min(m$cvm))
+idx_best_alpha <- which.min(cvm_min)
+best_alpha <- alphas[idx_best_alpha]
+cv_enet <- lista_enet[[idx_best_alpha]]
+
+cat("\n--- Hiperparametrii optimi obținuți prin 10-fold Cross-Validation ---\n")
+cat("Ridge (alpha = 0)        | lambda.min =", round(cv_ridge$lambda.min, 4),
+    "| lambda.1se =", round(cv_ridge$lambda.1se, 4), "\n")
+cat("Lasso (alpha = 1)        | lambda.min =", round(cv_lasso$lambda.min, 4),
+    "| lambda.1se =", round(cv_lasso$lambda.1se, 4), "\n")
+cat("Elastic Net (alpha =", best_alpha, ") | lambda.min =", round(cv_enet$lambda.min, 4),
+    "| lambda.1se =", round(cv_enet$lambda.1se, 4), "\n")
+
+# Grafic 5: Curbele de validare încrucișată (MSE vs. log(lambda))
+par(mfrow = c(1, 3))
+plot(cv_ridge, main = "Ridge (alpha = 0)")
+plot(cv_lasso, main = "Lasso (alpha = 1)")
+plot(cv_enet,  main = paste0("Elastic Net (alpha = ", best_alpha, ")"))
+par(mfrow = c(1, 1))
+
+# Tabel comparativ al coeficienților: OLS (M4 și Multifactorial) vs. Ridge, Lasso, Elastic Net
+extrage_coef_glmnet <- function(cv_mod, nume_col) {
+  mat <- as.matrix(coef(cv_mod, s = "lambda.min"))
+  df_c <- data.frame(Variabila = rownames(mat), Valoare = round(as.numeric(mat[, 1]), 4))
+  names(df_c)[2] <- nume_col
+  df_c
+}
+
+df_coef_m4   <- data.frame(Variabila = names(coef(m4)),     OLS_M4_Optim = round(as.numeric(coef(m4)), 4))
+df_coef_full <- data.frame(Variabila = names(coef(m_full)), OLS_Complet  = round(as.numeric(coef(m_full)), 4))
+
+tabel_coef_ml <- df_coef_full %>%
+  left_join(df_coef_m4, by = "Variabila") %>%
+  left_join(extrage_coef_glmnet(cv_ridge, "Ridge"), by = "Variabila") %>%
+  left_join(extrage_coef_glmnet(cv_lasso, "Lasso"), by = "Variabila") %>%
+  left_join(extrage_coef_glmnet(cv_enet,  "Elastic_Net"), by = "Variabila")
+
+cat("\n--- Comparația coeficienților: OLS vs. Regularizare (lambda.min) ---\n")
+print(tabel_coef_ml)
+
+
+# ==============================================================================
+# PUNCTUL 5.b: COMPARAȚIA PERFORMANȚELOR PREDICTIVE (OLS OPTIM VS. ML PE TEST)
+# ==============================================================================
+
+# Funcție unitară de evaluare pe setul de testare (aceleași formule ca în eval_predictie)
+eval_ml <- function(y_real, y_estimat, nume_model, k_predictori) {
+  y_estimat <- as.numeric(y_estimat)
+  n_test <- length(y_real)
+  
+  rmse <- sqrt(mean((y_real - y_estimat)^2))
+  mae  <- mean(abs(y_real - y_estimat))
+  mape <- mean(abs((y_real - y_estimat) / y_real)) * 100
+  
+  sse_test <- sum((y_real - y_estimat)^2)
+  sst_test <- sum((y_real - mean(y_real))^2)
+  r2_test  <- 1 - (sse_test / sst_test)
+  r2_adj_test <- 1 - ((1 - r2_test) * (n_test - 1) / (n_test - k_predictori - 1))
+  
+  data.frame(
+    Model = nume_model,
+    Nr_Predictori = k_predictori,
+    RMSE = round(rmse, 3),
+    MAE = round(mae, 3),
+    MAPE_proc = round(mape, 2),
+    R2_test = round(r2_test, 4),
+    R2_adj_test = round(r2_adj_test, 4)
+  )
+}
+
+# Predicții pe setul de testare (n = 38 regiuni)
+pred_m4    <- predict(m4, newdata = test_data)
+pred_mfull <- predict(m_full, newdata = test_data)
+pred_ridge <- as.numeric(predict(cv_ridge, s = "lambda.min", newx = X_test))
+pred_lasso <- as.numeric(predict(cv_lasso, s = "lambda.min", newx = X_test))
+pred_enet  <- as.numeric(predict(cv_enet,  s = "lambda.min", newx = X_test))
+
+# Numărul de predictori activi (nenuli, excluzând interceptul) pentru Lasso și Elastic Net
+k_lasso <- sum(as.numeric(coef(cv_lasso, s = "lambda.min"))[-1] != 0)
+k_enet  <- sum(as.numeric(coef(cv_enet,  s = "lambda.min"))[-1] != 0)
+
+comparatie_5b <- rbind(
+  eval_ml(y_test, pred_m4,    "OLS M4 (Optim)",      length(coef(m4)) - 1),
+  eval_ml(y_test, pred_mfull, "OLS Multifactorial",  ncol(X_train)),
+  eval_ml(y_test, pred_ridge, "Ridge (L2)",          ncol(X_train)),
+  eval_ml(y_test, pred_lasso, "Lasso (L1)",          k_lasso),
+  eval_ml(y_test, pred_enet,  "Elastic Net (L1+L2)", k_enet)
+)
+
+cat("\n--- 5.b. Performanța predictivă pe setul de testare: OLS vs. Regularizare ---\n")
+print(comparatie_5b)
+
+
+# ==============================================================================
+# PUNCTUL 5.d (OPȚIONAL): REGRESIE AVANSATĂ NON-LINIARĂ - RANDOM FOREST
+# ==============================================================================
+
+set.seed(123)
+m_rf <- randomForest(
+  formula_ml,
+  data = train_data,
+  ntree = 500,
+  importance = TRUE
+)
+
+pred_rf <- predict(m_rf, newdata = test_data)
+
+# Tabel final complet (include și Random Forest)
+comparatie_5d <- rbind(
+  comparatie_5b,
+  eval_ml(y_test, pred_rf, "Random Forest (500 arbori)", ncol(X_train))
+)
+
+cat("\n--- 5.d. Performanța predictivă completă (OLS vs. Regularizare vs. Random Forest) ---\n")
+print(comparatie_5d)
+
+# Grafic 6: Comparație vizuală RMSE și MAE pe setul de testare
+comparatie_long <- comparatie_5d %>%
+  dplyr::select(Model, RMSE, MAE) %>%
+  pivot_longer(cols = c(RMSE, MAE), names_to = "Metrica", values_to = "Valoare")
+
+g_ml_comp <- ggplot(comparatie_long, aes(x = reorder(Model, Valoare), y = Valoare, fill = Metrica)) +
+  geom_col(position = "dodge", alpha = 0.85) +
+  geom_text(aes(label = round(Valoare, 2)),
+            position = position_dodge(width = 0.9), hjust = -0.15, size = 3.2) +
+  coord_flip() +
+  scale_fill_manual(values = c("MAE" = "#41ab5d", "RMSE" = "#2c7fb8")) +
+  expand_limits(y = max(comparatie_long$Valoare) * 1.15) +
+  labs(
+    title = "Comparația erorilor de predicție pe setul de testare (2024)",
+    subtitle = "Valori mai mici indică o acuratețe predictivă superioară",
+    x = "", y = "Eroare (puncte procentuale)", fill = "Indicator"
+  ) +
+  theme_minimal()
+
+print(g_ml_comp)
+
+# Grafic 7: Importanța variabilelor în Random Forest (%IncMSE)
+imp_rf <- data.frame(
+  Variabila = rownames(importance(m_rf)),
+  IncMSE = importance(m_rf)[, "%IncMSE"]
+)
+
+g_rf_imp <- ggplot(imp_rf, aes(x = reorder(Variabila, IncMSE), y = IncMSE)) +
+  geom_col(fill = "#2b8cbe", alpha = 0.85) +
+  coord_flip() +
+  labs(
+    title = "Importanța determinanților în Random Forest (%IncMSE)",
+    subtitle = "Creșterea erorii de predicție la permutarea aleatorie a fiecărei variabile",
+    x = "", y = "% Creștere MSE"
+  ) +
+  theme_minimal()
+
+print(g_rf_imp)
+
+
+# ==============================================================================
+# CERINȚA 6: SUPORT EMPIRIC PENTRU DISCUȚII, VALIDARE ȘI LIMITĂRI
+# ==============================================================================
+
+# 1. Identificarea celui mai bun model ML după RMSE pentru graficul Real vs. Predicție
+idx_best_ml <- which.min(comparatie_5d$RMSE[-c(1, 2)]) + 2
+nume_best_ml <- comparatie_5d$Model[idx_best_ml]
+
+lista_pred_ml <- list(
+  "Ridge (L2)" = pred_ridge,
+  "Lasso (L1)" = pred_lasso,
+  "Elastic Net (L1+L2)" = pred_enet,
+  "Random Forest (500 arbori)" = pred_rf
+)
+pred_best_ml <- lista_pred_ml[[nume_best_ml]]
+
+# Grafic 8: Valori reale vs. estimate pe setul de testare (OLS M4 vs. Cel mai bun model ML)
+df_pred_comp <- data.frame(
+  Regiune = test_data$geo,
+  Real = y_test,
+  OLS_M4 = as.numeric(pred_m4),
+  Best_ML = as.numeric(pred_best_ml)
+) %>%
+  pivot_longer(cols = c(OLS_M4, Best_ML), names_to = "Tip_Model", values_to = "Estimat") %>%
+  mutate(Tip_Model = ifelse(Tip_Model == "OLS_M4", "OLS M4 (Optim)", nume_best_ml))
+
+g_real_vs_pred <- ggplot(df_pred_comp, aes(x = Real, y = Estimat, color = Tip_Model)) +
+  geom_point(alpha = 0.75, size = 2.5) +
+  geom_abline(intercept = 0, slope = 1, linetype = "dashed", color = "black") +
+  scale_color_manual(values = c("#2b8cbe", "#e34a33")) +
+  labs(
+    title = paste("Valori reale vs. estimate pe setul de testare (OLS vs.", nume_best_ml, ")"),
+    subtitle = "Linia punctată reprezintă predicția perfectă (Real = Estimat)",
+    x = "Cumpără online real (%)", y = "Cumpără online estimat (%)", color = "Model"
+  ) +
+  theme_minimal()
+
+print(g_real_vs_pred)
+
+# 2. Analiza celor mai mari discrepanțe la nivel regional (pentru secțiunea 6.b & 6.c)
+erori_regiuni <- test_data %>%
+  dplyr::select(geo, nume_regiune, nume_tara, dummy_est, cumpara_online) %>%
+  mutate(
+    Pred_OLS_M4 = round(as.numeric(pred_m4), 2),
+    Eroare_OLS  = round(cumpara_online - Pred_OLS_M4, 2),
+    Pred_ML     = round(as.numeric(pred_best_ml), 2),
+    Eroare_ML   = round(cumpara_online - Pred_ML, 2)
+  ) %>%
+  arrange(desc(abs(Eroare_OLS)))
+
+cat("\n--- 6.b. Top 8 regiuni din setul de testare cu cele mai mari reziduuri OLS ---\n")
+print(head(erori_regiuni, 8))
+
+# 3. Verificarea acoperirii geografice pentru secțiunea 6.c (Limitările studiului)
+tari_lipsa_2024 <- setdiff(ue27, unique(df_2024$tara))
+cat("\n--- 6.c. Diagnostic eșantion pentru secțiunea de Limitări ---\n")
+cat("State UE27 absente din eșantionul 2024 după filtrare NA:",
+    paste(tari_lipsa_2024, collapse = ", "), "\n")
+cat("Total regiuni analizate (2024):", nrow(df_2024),
+    "| Train:", nrow(train_data), "| Test:", nrow(test_data), "\n")
