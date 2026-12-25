@@ -1,3 +1,8 @@
+# Instalarea automată a pachetelor de bază (pentru reproductibilitate)
+pachete_baza <- c("eurostat", "tidyverse", "writexl")
+de_instalat_baza <- pachete_baza[!(pachete_baza %in% installed.packages()[, "Package"])]
+if (length(de_instalat_baza)) install.packages(de_instalat_baza)
+
 library(eurostat)
 library(tidyverse)
 
@@ -101,11 +106,6 @@ df_tabel <- dep %>%
 
 # 6. Salvarea automată a rezultatelor
 
-# Instalarea pachetului necesar pentru formatul XLSX (fără dependențe externe precum Perl)
-if (!requireNamespace("writexl", quietly = TRUE)) {
-  install.packages("writexl")
-}
-
 # Salvare CSV standard (separator virgulă, compatibil direct cu read.csv)
 write.csv(
   df_tabel,
@@ -114,7 +114,7 @@ write.csv(
   fileEncoding = "UTF-8"
 )
 
-# Salvare Excel în format XLSX
+# Salvare Excel în format XLSX (fără dependențe externe precum Perl)
 writexl::write_xlsx(
   df_tabel,
   path = "comert_online.xlsx"
@@ -158,12 +158,14 @@ print(rezumat)
 cat("\nDistribuție dummy_est (0 = Vest/Rest UE, 1 = Est):\n")
 print(table(df_2024$dummy_est))
 
-# 5. Media cumpărăturilor online.
+# 5. Media cumpărăturilor online
 cat("\nMedia cumpara_online pe regiuni (0 vs. 1):\n")
 print(round(tapply(df_2024$cumpara_online, df_2024$dummy_est, mean), 2))
 
 
+# ==============================================================================
 # CERINȚA 2: ANALIZA EXPLORATORIE A DATELOR (EDA) - ANUL 2024 (CROSS-SECTION)
+# ==============================================================================
 
 pachete <- c("psych", "corrplot", "caret", "patchwork", "factoextra")
 de_instalat <- pachete[!(pachete %in% installed.packages()[, "Package"])]
@@ -286,7 +288,7 @@ cat("\nDimensiune Train:", nrow(train_data), "| Dimensiune Test:", nrow(test_dat
 cat("Proporție Est în Train:", round(mean(train_data$dummy_est) * 100, 1), "%\n")
 cat("Proporție Est în Test: ", round(mean(test_data$dummy_est) * 100, 1), "%\n")
 
-# 2.e. CLUSTERING K-MEANS 
+# 2.e. CLUSTERING K-MEANS
 # Standardizare variabile cheie (medie 0, abatere standard 1)
 vars_cluster <- df_2024 %>%
   select(cumpara_online, log_pib_loc, studii_sup, acces_internet, pondere_65_plus) %>%
@@ -320,7 +322,16 @@ fviz_cluster(
   ggtheme = theme_minimal(),
   main = "Gruparea regiunilor NUTS 2 (K-Means, k = 3, anul 2024)"
 )
-#CERINȚA 3: MODELARE ECONOMETRICĂ CLASICĂ
+
+
+# ==============================================================================
+# CERINȚA 3: MODELARE ECONOMETRICĂ CLASICĂ
+# ==============================================================================
+
+# Instalarea și încărcarea pachetelor pentru modelare econometrică
+pachete_econ <- c("stargazer", "car", "lmtest", "sandwich", "tseries")
+de_instalat_econ <- pachete_econ[!(pachete_econ %in% installed.packages()[, "Package"])]
+if (length(de_instalat_econ)) install.packages(de_instalat_econ)
 
 # PUNCTUL 3.a: CONSTRUIREA MODELELOR DE REGRESIE MULTIPLĂ (pe train_data)
 # ==============================================================================
@@ -343,7 +354,7 @@ m3 <- lm(cumpara_online ~ log_pib_loc * dummy_est + studii_sup + acces_internet 
            pondere_25_49 + pondere_65_plus, 
          data = train_data)
 
-# Model 4: Model rafinat (eliminăm variabila nesemnificativă pondere_65_plus, p = 0.159)
+# Model 4: Model rafinat (eliminăm variabila nesemnificativă pondere_65_plus, p = 0.161)
 m4 <- lm(cumpara_online ~ log_pib_loc + studii_sup + acces_internet + 
            dummy_est + pondere_25_49, data = train_data)
 
@@ -355,7 +366,7 @@ stargazer(m1, m2, m3, m4,
           column.labels = c("M1 (Bază)", "M2 (Demografic)", "M3 (Interacțiune)", "M4 (Rafinat)"))
 
 # Afișarea rezumatului detaliat pentru modelul rafinat (m4)
-summary(m4)                 
+summary(m4)
 
 
 # ==============================================================================
@@ -367,17 +378,16 @@ library(lmtest)    # pentru bptest(), resettest(), coeftest() (Curs 5 & 7)
 library(sandwich)  # pentru vcovHC() - erori standard robuste (Curs 5)
 library(tseries)   # pentru jarque.bera.test() (Curs 5)
 
-
-# 1. Test F pentru restricția pondere_65_plus = 0 (comparare M2 vs M4 )
+# 1. Test F pentru restricția pondere_65_plus = 0 (comparare M2 vs M4)
 anova(m4, m2)
 
-# 2. Verificarea multicoliniarității (Ipoteza I7)
+# 2. Verificarea multicoliniarității (Ipoteza I7 - Curs 6)
 vif_m2 <- vif(m2)
 vif_m4 <- vif(m4)
 cat("\n--- VIF Model 2 ---\n"); print(round(vif_m2, 2))
 cat("\n--- VIF Model 4 ---\n"); print(round(vif_m4, 2))
 
-# 3. Verificarea normalității erorilor (Ipoteza I6)
+# 3. Verificarea normalității erorilor (Ipoteza I6 - Curs 5)
 cat("\n--- Teste de normalitate (M4) ---\n")
 print(shapiro.test(residuals(m4)))
 print(jarque.bera.test(residuals(m4)))
@@ -394,7 +404,7 @@ print(bptest(m4))
 
 # Testul White (forma alternativă cu y_hat și y_hat^2, Curs 5 slide 15)
 cat("\n--- Test White alternativ (M4) ---\n")
-print(bptest(m4, ~ fitted(m4) + I(fitted(m4)^2)))
+print(bptest(m4, ~ y_hat + I(y_hat^2), data = data.frame(y_hat = fitted(m4))))
 
 # Grafic reziduuri vs valori ajustate (metoda grafică - Curs 5)
 plot(fitted(m4), residuals(m4),
@@ -406,12 +416,21 @@ abline(h = 0, col = "red", lty = 2, lwd = 2)
 cat("\n--- Test Ramsey RESET (M4) ---\n")
 print(resettest(m4))
 
-# 6. Corecția pentru heteroscedasticitate: Erori standard robuste HC1 (Curs 5, slide 29)
+# 6. Verificarea punctelor influente - Distanța Cook (prag 4/n - Curs 5 & 13)
+# Notă: Fiind date transversale, nu se testează autocorelarea temporală (DW/BG - Curs 6)
+cook_m4 <- cooks.distance(m4)
+prag_cook <- 4 / nrow(train_data)
+cat("\n--- Puncte influente în M4 (Cook > 4/n =", round(prag_cook, 4), ") ---\n")
+obs_influente <- train_data[cook_m4 > prag_cook, c("geo", "nume_regiune", "nume_tara", "cumpara_online")]
+obs_influente$Cook <- round(cook_m4[cook_m4 > prag_cook], 4)
+print(obs_influente[order(-obs_influente$Cook), ])
+
+# 7. Corecția pentru heteroscedasticitate: Erori standard robuste HC1 (Curs 5, slide 29)
 cat("\n--- Coeficienți M4 cu erori standard robuste (White/HC1) ---\n")
 m4_robust <- coeftest(m4, vcov = vcovHC(m4, type = "HC1"))
 print(m4_robust)
 
-# 7. Compararea criteriilor econometrice pentru alegerea modelului optim (AIC, BIC, R2 adj)
+# 8. Compararea criteriilor econometrice pentru alegerea modelului optim (AIC, BIC, R2 adj)
 criterii <- data.frame(
   Model = c("M1 (Bază)", "M2 (Demografic)", "M3 (Interacțiune)", "M4 (Rafinat)"),
   R2 = round(c(summary(m1)$r.squared, summary(m2)$r.squared, summary(m3)$r.squared, summary(m4)$r.squared), 4),
@@ -464,36 +483,50 @@ cat("\n--- Performanța predictivă pe setul de testare (n = 38 regiuni) ---\n")
 print(rezultate_test)
 
 
-#CERINȚA 4: EXTINDEREA MODELULUI ȘI SCENARII DE PROGNOZĂ
-
+# ==============================================================================
+# CERINȚA 4: EXTINDEREA MODELULUI ȘI SCENARII DE PROGNOZĂ
+# ==============================================================================
 
 # PUNCTUL 4.a: EXTINDEREA MODELULUI (LOG-LOG, POLINOMIAL, DUMMY & INTERACȚIUNE)
 # ==============================================================================
 
-# 1. Modelul LOG-LOG (Cursul 7: elasticități)
-# Logaritmăm și variabila dependentă (cumpara_online)
+# 1. Modelul LOG-LOG / MIXT (Cursul 7: elasticitate pe PIB, efecte procentuale pe restul)
+# Logaritmăm variabila dependentă (cumpara_online); procentele și dummy rămân în niveluri (Curs 7)
 m_loglog <- lm(log(cumpara_online) ~ log_pib_loc + studii_sup + acces_internet + 
                  dummy_est + pondere_25_49, data = train_data)
 
-cat("\n--- 1. Rezumat Model LOG-LOG ---\n")
+cat("\n--- 1. Rezumat Model LOG-LOG (elasticitate PIB & efecte procentuale) ---\n")
 print(summary(m_loglog))
+cat("Efect procentual exact dummy_est în m_loglog: +",
+    round(100 * (exp(coef(m_loglog)["dummy_est"]) - 1), 2), "%\n", sep = "")
+
+# Centrarea acces_internet față de media din train_data (Curs 7 & 13: elimină VIF structural
+# în modelul polinomial și face dummy_est interpretabil la media accesului la internet)
+medie_net <- mean(train_data$acces_internet)
+train_data$acces_internet_c <- train_data$acces_internet - medie_net
+test_data$acces_internet_c  <- test_data$acces_internet - medie_net
 
 # 2. Modelul POLINOMIAL / PARABOLIC (Cursul 7: testare efecte neliniare / saturație)
-# Adăugăm termenul pătratic I(acces_internet^2) pe structura lui M4
-m_poli <- lm(cumpara_online ~ log_pib_loc + studii_sup + acces_internet + 
-               I(acces_internet^2) + dummy_est + pondere_25_49, data = train_data)
+# Adăugăm termenul pătratic centrat I(acces_internet_c^2) pe structura lui M4
+m_poli <- lm(cumpara_online ~ log_pib_loc + studii_sup + acces_internet_c + 
+               I(acces_internet_c^2) + dummy_est + pondere_25_49, data = train_data)
 
-cat("\n--- 2. Rezumat Model POLINOMIAL (cu acces_internet^2) ---\n")
+cat("\n--- 2. Rezumat Model POLINOMIAL centrat (cu acces_internet_c^2) ---\n")
 print(summary(m_poli))
+cat("VIF Model Polinomial centrat:\n")
+print(round(vif(m_poli), 2))
+cat("Test F comun (acces_internet_c și termen pătratic):\n")
+print(linearHypothesis(m_poli, c("acces_internet_c = 0", "I(acces_internet_c^2) = 0")))
 
-# 3. Modelul EXTINS cu interacțiune (acces_internet * dummy_est)
-# Testează dacă creșterea accesului la internet are un impact diferit în Est față de Vest
-m_ext <- lm(cumpara_online ~ log_pib_loc + studii_sup + acces_internet * dummy_est + 
+# 3. Modelul EXTINS cu interacțiune (acces_internet_c * dummy_est)
+# Testează dacă accesul la internet are o pantă diferită în Est față de Vest (Test Chow - Curs 7)
+m_ext <- lm(cumpara_online ~ log_pib_loc + studii_sup + acces_internet_c * dummy_est + 
               pondere_25_49, data = train_data)
 
-cat("\n--- 3. Rezumat Model EXTINS (acces_internet * dummy_est) ---\n")
+cat("\n--- 3. Rezumat Model EXTINS centrat (acces_internet_c * dummy_est) ---\n")
 print(summary(m_ext))
-
+cat("Test F comun (Chow: diferență de intercept și pantă Est vs. Vest):\n")
+print(linearHypothesis(m_ext, c("dummy_est = 0", "acces_internet_c:dummy_est = 0")))
 
 
 # ==============================================================================
@@ -501,8 +534,7 @@ print(summary(m_ext))
 # ==============================================================================
 
 # 1. Compararea capacității predictive pe setul de testare (n = 38 regiuni)
-# Pentru m_loglog aplicăm transformarea inversă exp() ca să fie pe aceeași scară (%)
-
+# Notă (Curs 7): R2 din summary() nu se compară direct între Y și ln(Y); evaluăm toate modelele pe scara originală (%)
 eval_ext <- function(model, test_df, nume_model, este_log = FALSE) {
   y_real <- test_df$cumpara_online
   y_estimat <- predict(model, newdata = test_df)
@@ -511,6 +543,9 @@ eval_ext <- function(model, test_df, nume_model, este_log = FALSE) {
     y_estimat <- exp(y_estimat)  # revenire din ln(Y) în Y (%)
   }
   
+  n_test <- length(y_real)
+  k <- length(coef(model)) - 1
+  
   rmse <- sqrt(mean((y_real - y_estimat)^2))
   mae  <- mean(abs(y_real - y_estimat))
   mape <- mean(abs((y_real - y_estimat) / y_real)) * 100
@@ -518,19 +553,21 @@ eval_ext <- function(model, test_df, nume_model, este_log = FALSE) {
   sse <- sum((y_real - y_estimat)^2)
   sst <- sum((y_real - mean(y_real))^2)
   r2_test <- 1 - (sse / sst)
+  r2_adj_test <- 1 - ((1 - r2_test) * (n_test - 1) / (n_test - k - 1))
   
   data.frame(
     Model = nume_model,
     RMSE = round(rmse, 3),
     MAE = round(mae, 3),
     MAPE_proc = round(mape, 2),
-    R2_test = round(r2_test, 4)
+    R2_test = round(r2_test, 4),
+    R2_adj_test = round(r2_adj_test, 4)
   )
 }
 
 comparatie_4b <- rbind(
   eval_ext(m4, test_data, "M4 (Lin-Log Optim)", este_log = FALSE),
-  eval_ext(m_loglog, test_data, "M_loglog (Log-Log)", este_log = TRUE),
+  eval_ext(m_loglog, test_data, "M_loglog (Log-Log/Mixt)", este_log = TRUE),
   eval_ext(m_poli, test_data, "M_poli (Pătratic)", este_log = FALSE),
   eval_ext(m_ext, test_data, "M_ext (Interacțiune)", este_log = FALSE)
 )
@@ -539,30 +576,28 @@ cat("\n--- 1. Comparația predictivă pe setul de testare (scara originală %) -
 print(comparatie_4b)
 
 # 2. Scenarii de prognoză pe modelul optim validat (M4)
-# Definim regiunea medie (de referință) pe baza setului de antrenare
-
+# Definim regiunea medie (de referință UE25) pe baza setului de antrenare
 log_pib_mediu   <- mean(train_data$log_pib_loc)
 studii_mediu    <- mean(train_data$studii_sup)
 internet_mediu  <- mean(train_data$acces_internet)
 pondere_25_49_m <- mean(train_data$pondere_25_49)
 
-# Construim cele 3 scenarii (pentru o regiune din Est, dummy_est = 1, sau Vest = 0)
+# Construim cele 3 scenarii (pentru o regiune din Est evaluată la nivelul mediu UE25, dummy_est = 1)
 # Ipoteze:
-# - Scenariul 1 (De bază): valori medii din 2024
-# - Scenariul 2 (Optimist): +10% PIB/loc (+log(1.10)), +5 p.p. internet, +3 p.p. studii sup.
+# - Scenariul 1 (De bază): valori medii UE25 din 2024
+# - Scenariul 2 (Optimist): +10% PIB/loc (+log(1.10)), +5 p.p. internet (plafonat la 100%), +3 p.p. studii sup.
 # - Scenariul 3 (Pesimist): -5% PIB/loc (+log(0.95)), -3 p.p. internet, -2 p.p. studii sup.
-
 scenarii <- data.frame(
   Scenariu = c("De bază (Mediu 2024)", "Optimist (Creștere digitală)", "Pesimist (Stagnare/Recesiune)"),
   log_pib_loc    = c(log_pib_mediu, log_pib_mediu + log(1.10), log_pib_mediu + log(0.95)),
   studii_sup     = c(studii_mediu, studii_mediu + 3, studii_mediu - 2),
   acces_internet = c(internet_mediu, pmin(100, internet_mediu + 5), internet_mediu - 3),
-  dummy_est      = c(1, 1, 1),  # 1 = regiune din Est (poți schimba în 0 pentru Vest)
+  dummy_est      = c(1, 1, 1),  # 1 = regiune din Est (se poate schimba în 0 pentru Vest)
   pondere_25_49  = c(pondere_25_49_m, pondere_25_49_m, pondere_25_49_m)
 )
 
 # Calculăm predicția punctuală + intervalul de încredere de 95% (media și individual)
-
+# Notă: limita superioară a IP individual poate depăși 100% (limită specifică modelului liniar pe variabile procentuale)
 pred_conf <- predict(m4, newdata = scenarii, interval = "confidence", level = 0.95)
 pred_ind  <- predict(m4, newdata = scenarii, interval = "prediction", level = 0.95)
 
@@ -575,8 +610,9 @@ rezultat_prognoza <- data.frame(
   IP_indiv_sup = round(pred_ind[, "upr"], 2)
 )
 
-cat("\n--- 2. Scenarii de prognoză pe Modelul M4 (regiune Est, dummy_est = 1) ---\n")
+cat("\n--- 2. Scenarii de prognoză pe Modelul M4 (regiune Est la media UE25, dummy_est = 1) ---\n")
 print(rezultat_prognoza)
+
 
 # ==============================================================================
 # CERINȚA 5: REGULARIZARE ȘI INTEGRAREA TEHNICILOR DE MACHINE LEARNING
@@ -596,12 +632,12 @@ library(randomForest)
 # ==============================================================================
 
 # Modelul multifactorial complet (toți determinanții economici, digitali și demografici)
-# Regularizarea tratează automat multicoliniaritatea dintre grupele de vârstă și indicatorii socio-economici
+# Regularizarea tratează automat multicoliniaritatea dintre grupele de vârstă și indicatorii socio-economici (Curs 9)
 formula_ml <- cumpara_online ~ log_pib_loc + studii_sup + acces_internet + dummy_est +
   pondere_15_24 + pondere_25_49 + pondere_50_64 + pondere_65_plus
 
 # Construirea matricelor de predictori (fără coloana de intercept, adăugată intern de glmnet)
-# Notă: glmnet standardizează automat variabilele (standardize = TRUE) și returnează coeficienții pe scara originală
+# Notă (Curs 9): standardize = TRUE este obligatoriu în regularizare; glmnet reconvertește coeficienții la scara originală
 X_train <- model.matrix(formula_ml, data = train_data)[, -1]
 y_train <- train_data$cumpara_online
 
@@ -616,15 +652,15 @@ set.seed(123)
 fold_ids <- sample(rep(1:10, length.out = nrow(X_train)))
 
 # 1. Regresia RIDGE (alpha = 0, penalizare L2 - micșorează coeficienții fără a-i anula)
-cv_ridge <- cv.glmnet(X_train, y_train, alpha = 0, foldid = fold_ids)
+cv_ridge <- cv.glmnet(X_train, y_train, alpha = 0, standardize = TRUE, foldid = fold_ids)
 
 # 2. Regresia LASSO (alpha = 1, penalizare L1 - selecție automată de variabile)
-cv_lasso <- cv.glmnet(X_train, y_train, alpha = 1, foldid = fold_ids)
+cv_lasso <- cv.glmnet(X_train, y_train, alpha = 1, standardize = TRUE, foldid = fold_ids)
 
 # 3. Regresia ELASTIC NET (combinare L1 + L2; căutăm alpha optim între 0.1 și 0.9)
 alphas <- seq(0.1, 0.9, by = 0.1)
 lista_enet <- lapply(alphas, function(a) {
-  cv.glmnet(X_train, y_train, alpha = a, foldid = fold_ids)
+  cv.glmnet(X_train, y_train, alpha = a, standardize = TRUE, foldid = fold_ids)
 })
 cvm_min <- sapply(lista_enet, function(m) min(m$cvm))
 idx_best_alpha <- which.min(cvm_min)
@@ -646,9 +682,15 @@ plot(cv_lasso, main = "Lasso (alpha = 1)")
 plot(cv_enet,  main = paste0("Elastic Net (alpha = ", best_alpha, ")"))
 par(mfrow = c(1, 1))
 
+# Grafic 5b: Drumul coeficienților în funcție de log(lambda) (Curs 9)
+par(mfrow = c(1, 2))
+plot(cv_ridge$glmnet.fit, xvar = "lambda", label = TRUE, main = "Drumul coeficienților - Ridge")
+plot(cv_lasso$glmnet.fit, xvar = "lambda", label = TRUE, main = "Drumul coeficienților - Lasso")
+par(mfrow = c(1, 1))
+
 # Tabel comparativ al coeficienților: OLS (M4 și Multifactorial) vs. Ridge, Lasso, Elastic Net
-extrage_coef_glmnet <- function(cv_mod, nume_col) {
-  mat <- as.matrix(coef(cv_mod, s = "lambda.min"))
+extrage_coef_glmnet <- function(cv_mod, nume_col, s_val = "lambda.min") {
+  mat <- as.matrix(coef(cv_mod, s = s_val))
   df_c <- data.frame(Variabila = rownames(mat), Valoare = round(as.numeric(mat[, 1]), 4))
   names(df_c)[2] <- nume_col
   df_c
@@ -661,9 +703,10 @@ tabel_coef_ml <- df_coef_full %>%
   left_join(df_coef_m4, by = "Variabila") %>%
   left_join(extrage_coef_glmnet(cv_ridge, "Ridge"), by = "Variabila") %>%
   left_join(extrage_coef_glmnet(cv_lasso, "Lasso"), by = "Variabila") %>%
+  left_join(extrage_coef_glmnet(cv_lasso, "Lasso_1se", s_val = "lambda.1se"), by = "Variabila") %>%
   left_join(extrage_coef_glmnet(cv_enet,  "Elastic_Net"), by = "Variabila")
 
-cat("\n--- Comparația coeficienților: OLS vs. Regularizare (lambda.min) ---\n")
+cat("\n--- Comparația coeficienților: OLS vs. Regularizare (lambda.min & Lasso lambda.1se) ---\n")
 print(tabel_coef_ml)
 
 
@@ -741,6 +784,26 @@ comparatie_5d <- rbind(
 
 cat("\n--- 5.d. Performanța predictivă completă (OLS vs. Regularizare vs. Random Forest) ---\n")
 print(comparatie_5d)
+
+# Verificare generalizare / supracalibrare (Train vs. Test RMSE) + Eroare OOB (Curs 9 & 12)
+rmse_calc <- function(y, yhat) round(sqrt(mean((y - as.numeric(yhat))^2)), 3)
+generalizare_ml <- data.frame(
+  Model = c("OLS M4 (Optim)", "OLS Multifactorial", "Ridge (L2)", "Lasso (L1)", "Elastic Net (L1+L2)", "Random Forest (500 arbori)"),
+  RMSE_Train = c(
+    rmse_calc(y_train, predict(m4, newdata = train_data)),
+    rmse_calc(y_train, predict(m_full, newdata = train_data)),
+    rmse_calc(y_train, predict(cv_ridge, s = "lambda.min", newx = X_train)),
+    rmse_calc(y_train, predict(cv_lasso, s = "lambda.min", newx = X_train)),
+    rmse_calc(y_train, predict(cv_enet,  s = "lambda.min", newx = X_train)),
+    rmse_calc(y_train, predict(m_rf, newdata = train_data))
+  ),
+  RMSE_Test = comparatie_5d$RMSE
+)
+
+cat("\n--- Verificare generalizare (Train vs. Test RMSE | reper sd(y_test) =",
+    round(sd(y_test), 3), ") ---\n")
+print(generalizare_ml)
+cat("Random Forest Out-Of-Bag (OOB) RMSE:", round(sqrt(tail(m_rf$mse, 1)), 3), "\n")
 
 # Grafic 6: Comparație vizuală RMSE și MAE pe setul de testare
 comparatie_long <- comparatie_5d %>%
@@ -836,9 +899,15 @@ cat("\n--- 6.b. Top 8 regiuni din setul de testare cu cele mai mari reziduuri OL
 print(head(erori_regiuni, 8))
 
 # 3. Verificarea acoperirii geografice pentru secțiunea 6.c (Limitările studiului)
+if (!exists("ue27")) {
+  ue27 <- c("AT","BE","BG","CY","CZ","DE","DK","EE","EL","ES","FI","FR","HR",
+            "HU","IE","IT","LT","LU","LV","MT","NL","PL","PT","RO","SE","SI","SK")
+}
+
 tari_lipsa_2024 <- setdiff(ue27, unique(df_2024$tara))
 cat("\n--- 6.c. Diagnostic eșantion pentru secțiunea de Limitări ---\n")
 cat("State UE27 absente din eșantionul 2024 după filtrare NA:",
     paste(tari_lipsa_2024, collapse = ", "), "\n")
 cat("Total regiuni analizate (2024):", nrow(df_2024),
     "| Train:", nrow(train_data), "| Test:", nrow(test_data), "\n")
+
