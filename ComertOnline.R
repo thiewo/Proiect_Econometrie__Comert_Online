@@ -24,6 +24,7 @@ nume_tari_ro <- c(
   SE = "Suedia", SI = "Slovenia", SK = "Slovacia"
 )
 
+if (!file.exists("df_tabel.csv")) {
 # Descărcarea dicționarului oficial Eurostat pentru denumirea regiunilor NUTS 2
 dic_regiuni <- get_eurostat_dic("geo") %>%
   rename(geo = code_name, nume_regiune = full_name)
@@ -129,6 +130,7 @@ cat("\nFișierele au fost salvate în directorul:\n")
 cat(getwd(), "\n")
 cat("\n- df_tabel.csv\n")
 cat("- comert_online.xlsx\n")
+}
 
 # 1. Încărcarea datelor
 df_tabel <- read.csv("df_tabel.csv", fileEncoding = "UTF-8")
