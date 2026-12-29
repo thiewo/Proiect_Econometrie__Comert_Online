@@ -346,16 +346,25 @@ library(stargazer)
 m1 <- lm(cumpara_online ~ log_pib_loc + studii_sup + acces_internet + dummy_est, 
          data = train_data)
 
+# Afișarea rezumatului detaliat pentru modelul de bază(m1)
+summary(m1)
+                     
 # Model 2: Modelul extins (adăugăm structura demografică: 25-49 ani și 65+ ani)
 m2 <- lm(cumpara_online ~ log_pib_loc + studii_sup + acces_internet + dummy_est + 
            pondere_25_49 + pondere_65_plus, 
          data = train_data)
+
+# Afișarea rezumatului detaliat pentru modelul extins (m2)
+summary(m2)                   
 
 # Model 3: Model cu termen de interacțiune (PIB x Regiune Est/Vest)
 m3 <- lm(cumpara_online ~ log_pib_loc * dummy_est + studii_sup + acces_internet + 
            pondere_25_49 + pondere_65_plus, 
          data = train_data)
 
+# Afișarea rezumatului detaliat pentru modelul cu termen de interacțiune(m3)
+summary(m3)
+                   
 # Model 4: Model rafinat (eliminăm variabila nesemnificativă pondere_65_plus, p = 0.161)
 m4 <- lm(cumpara_online ~ log_pib_loc + studii_sup + acces_internet + 
            dummy_est + pondere_25_49, data = train_data)
@@ -370,7 +379,9 @@ stargazer(m1, m2, m3, m4,
 # Afișarea rezumatului detaliat pentru modelul rafinat (m4)
 summary(m4)
 
-
+# Afișarea intervalelor de încredere pentru datele modelului rafinat (m4)
+confint(m4)
+                     
 # ==============================================================================
 # PUNCTUL 3.b: VALIDITATEA MODELULUI, IPOTEZELE CLASICE, CORECȚII ȘI MODEL OPTIM
 # ==============================================================================
@@ -438,7 +449,8 @@ criterii <- data.frame(
   R2 = round(c(summary(m1)$r.squared, summary(m2)$r.squared, summary(m3)$r.squared, summary(m4)$r.squared), 4),
   R2_adj = round(c(summary(m1)$adj.r.squared, summary(m2)$adj.r.squared, summary(m3)$adj.r.squared, summary(m4)$adj.r.squared), 4),
   AIC = round(c(AIC(m1), AIC(m2), AIC(m3), AIC(m4)), 2),
-  BIC = round(c(BIC(m1), BIC(m2), BIC(m3), BIC(m4)), 2)
+  BIC = round(c(BIC(m1), BIC(m2), BIC(m3), BIC(m4)), 2),
+  RSE = round(c(summary(m1)$sigma, summary(m2)$sigma, summary(m3)$sigma, summary(m4)$sigma), 3)       
 )
 cat("\n--- Comparație criterii econometrice ---\n")
 print(criterii)
